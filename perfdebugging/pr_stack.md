@@ -87,3 +87,44 @@ dtype= kwarg fallback (N=1,000)      |      2.191
 2D input fallback (N=1,000)          |      2.294
 
 ```
+
+
+```text
+python ..\numpy\perfdebugging\test_ecosystem_stack.py
+
+=== Downstream Ecosystem Benchmark (np.stack): [numpy-orig] (NumPy 2.7.0.dev0) ===
+
+Library & Workload                                   |  Time (µs)
+-------------------------------------------------------------------
+scipy.spatial.cKDTree 3D query (N=10)                |     10.263
+scipy.spatial.cKDTree 3D query (N=100)               |     35.755
+scipy.interpolate.RegularGridInterp (N=50)           |     17.292
+scipy.signal.sosfilt (64 channels x 256)             |     96.402
+sklearn.StandardScaler.transform (64x32 batch)       |     59.154
+sklearn.metrics.cosine_similarity (64x128 batch)     |    353.223
+pandas 3-col .to_numpy() -> stack(..., axis=-1)      |     18.456
+pandas 64-col .to_numpy() -> stack(..., axis=1)      |    368.692
+pandas Series 128 windows -> stack(..., axis=0)      |     29.101
+pandas 64 GroupBy trajectories -> stack(..., axis=0) |     15.309
+```
+
+
+
+```text
+python ..\numpy\perfdebugging\test_ecosystem_stack.py
+
+=== Downstream Ecosystem Benchmark (np.stack): [numpy] (NumPy 2.7.0.dev0) ===
+
+Library & Workload                                   |  Time (µs)
+-------------------------------------------------------------------
+scipy.spatial.cKDTree 3D query (N=10)                |      8.568
+scipy.spatial.cKDTree 3D query (N=100)               |     33.844
+scipy.interpolate.RegularGridInterp (N=50)           |     16.128
+scipy.signal.sosfilt (64 channels x 256)             |     79.377
+sklearn.StandardScaler.transform (64x32 batch)       |     43.105
+sklearn.metrics.cosine_similarity (64x128 batch)     |    334.324
+pandas 3-col .to_numpy() -> stack(..., axis=-1)      |     16.805
+pandas 64-col .to_numpy() -> stack(..., axis=1)      |    356.977
+pandas Series 128 windows -> stack(..., axis=0)      |      1.562
+pandas 64 GroupBy trajectories -> stack(..., axis=0) |      1.020
+```
