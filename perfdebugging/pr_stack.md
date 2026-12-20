@@ -1,5 +1,6 @@
 python ..\benchmark\bench_stack.py          
 
+```
 === Benchmark: [numpy-orig] (NumPy 2.7.0.dev0) ===
 
 2-Array float64: np.stack((x, y), axis=-1) [Log-Scale ASCII Chart]
@@ -40,10 +41,11 @@ out= kwarg fallback (N=1,000)        |      2.030
 dtype= kwarg fallback (N=1,000)      |      2.215
 2D input fallback (N=1,000)          |      2.266
 
-
+```
 
 python ..\benchmark\bench_stack.py
 
+```
 === Benchmark: [numpy] (NumPy 2.7.0.dev0) ===
 
 2-Array float64: np.stack((x, y), axis=-1) [Log-Scale ASCII Chart]
@@ -84,3 +86,4 @@ out= kwarg fallback (N=1,000)        |      1.940
 dtype= kwarg fallback (N=1,000)      |      2.191
 2D input fallback (N=1,000)          |      2.294
 
+```
