@@ -712,6 +712,51 @@ def test_stack_out_and_dtype(axis, out_dtype, casting):
         stack(to_concat, out=out, dtype=out_dtype, axis=axis)
 
 
+def test_stack_fast_path_1d_and_fallbacks():
+    for dt in (np.uint8, np.int16, np.int32, np.float32, np.float64, np.complex128):
+        a = np.array([1, 2, 3, 4], dtype=dt)
+        b = np.array([5, 6, 7, 8], dtype=dt)
+
+        r0 = np.stack((a, b), axis=0)
+        assert_array_equal(r0, np.array([[1, 2, 3, 4], [5, 6, 7, 8]], dtype=dt))
+        assert r0.flags.c_contiguous
+
+        r1 = np.stack((a, b), axis=1)
+        r_neg = np.stack([a, b], axis=-1)
+        assert_array_equal(r1, np.array([[1, 5], [2, 6], [3, 7], [4, 8]], dtype=dt))
+        assert_array_equal(r1, r_neg)
+        assert r1.flags.c_contiguous
+
+    # Strided, reversed, and empty 1-D inputs
+    x = np.arange(8, dtype=np.float64)
+    y = np.arange(8, dtype=np.float64) * 10
+    assert_array_equal(np.stack((x[::2], y[::2]), axis=0), np.array([x[::2], y[::2]]))
+    assert_array_equal(np.stack((x[::-1], y[::-1]), axis=-1), np.column_stack((x[::-1], y[::-1])))
+
+    empty = np.empty(0, dtype=np.float64)
+    assert np.stack((empty, empty), axis=0).shape == (2, 0)
+    assert np.stack((empty, empty), axis=-1).shape == (0, 2)
+
+    # Fallback cases (out=, dtype=, generator, mixed dtypes, subclass)
+    out = np.empty((2, 4), dtype=np.float64)
+    res_out = np.stack((x[:4], y[:4]), axis=0, out=out)
+    assert res_out is out
+
+    res_dtype = np.stack((x[:4], y[:4]), axis=-1, dtype=np.float32)
+    assert res_dtype.dtype == np.float32
+
+    res_gen = np.stack((arr for arr in (x[:4], y[:4])), axis=0)
+    assert_array_equal(res_gen, np.array([x[:4], y[:4]]))
+
+    class MyArray(np.ndarray):
+        pass
+
+    sub = np.array([1.0, 2.0]).view(MyArray)
+    res_sub = np.stack((sub, sub), axis=0)
+    assert type(res_sub) is np.ndarray
+    assert_array_equal(res_sub, [[1.0, 2.0], [1.0, 2.0]])
+
+
 class TestBlock:
     @pytest.fixture(params=['block', 'force_concatenate', 'force_slicing'])
     def block(self, request):

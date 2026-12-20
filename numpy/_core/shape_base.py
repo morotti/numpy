@@ -6,7 +6,7 @@ import itertools
 import operator
 
 from . import fromnumeric as _from_nx, numeric as _nx, overrides
-from numpy._core._multiarray_umath import _fast_vstack
+from numpy._core._multiarray_umath import _fast_column_stack, _fast_vstack
 from .multiarray import array, asanyarray, normalize_axis_index
 
 array_function_dispatch = functools.partial(
@@ -453,6 +453,17 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
            [3, 6]])
 
     """
+    # fast path
+    if out is None and dtype is None:
+        if axis == 0:
+            res = _fast_vstack(arrays)
+            if res is not NotImplemented:
+                return res
+        elif axis == 1 or axis == -1:
+            res = _fast_column_stack(arrays)
+            if res is not NotImplemented:
+                return res
+
     arrays = [asanyarray(arr) for arr in arrays]
     if not arrays:
         raise ValueError('need at least one array to stack')
