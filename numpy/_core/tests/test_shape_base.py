@@ -244,6 +244,66 @@ class TestVstack:
         with pytest.raises(TypeError):
             vstack((a, b), casting="safe", dtype=np.int64)
 
+    def test_fast_path_dtypes_and_fallbacks(self):
+        # 1, 2, 4, 8, and 16-byte item sizes (1-row, 2-row, and 3-row C fast-paths)
+        for dt in (np.uint8, np.int16, np.int32, np.float32, np.float64, np.complex128):
+            a = np.array([1, 2, 3, 4], dtype=dt)
+            b = np.array([5, 6, 7, 8], dtype=dt)
+            c = np.array([9, 10, 11, 12], dtype=dt)
+
+            res1 = np.vstack((a,))
+            assert_array_equal(res1, np.array([[1, 2, 3, 4]], dtype=dt))
+            assert res1.flags.c_contiguous
+
+            res2 = np.vstack((a, b))
+            assert_array_equal(res2, np.array([[1, 2, 3, 4], [5, 6, 7, 8]], dtype=dt))
+            assert res2.dtype == np.dtype(dt)
+            assert res2.flags.c_contiguous
+
+            res3 = np.vstack([a, b, c])  # list input
+            assert_array_equal(
+                res3,
+                np.array([[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]], dtype=dt),
+            )
+            assert res3.flags.c_contiguous
+
+        # Strided and negative-stride 1-D inputs
+        x = np.arange(8, dtype=np.float64)
+        y = np.arange(8, dtype=np.float64) * 10
+        assert_array_equal(np.vstack((x[::2], y[::2])), np.array([x[::2], y[::2]]))
+        assert_array_equal(np.vstack((x[::-1], y[::-1])), np.array([x[::-1], y[::-1]]))
+
+        # Empty 1-D arrays (N = 0)
+        empty = np.empty(0, dtype=np.float64)
+        res_empty = np.vstack((empty, empty))
+        assert res_empty.shape == (2, 0)
+        assert res_empty.flags.c_contiguous
+
+        # Fallback cases (dtype kwarg, mixed dtypes, non-native endianness, object dtype, subclass)
+        res_dtype = np.vstack((x[:2], y[:2]), dtype=np.float32)
+        assert res_dtype.dtype == np.float32
+
+        res_mixed = np.vstack((np.array([1, 2], dtype=np.int32), np.array([3.0, 4.0])))
+        assert res_mixed.dtype == np.float64
+        assert_array_equal(res_mixed, [[1.0, 2.0], [3.0, 4.0]])
+
+        be = np.array([1.0, 2.0], dtype=">f8")
+        res_be = np.vstack((be, be))
+        assert_array_equal(res_be, [[1.0, 2.0], [1.0, 2.0]])
+
+        obj = np.array(["a", "b"], dtype=object)
+        res_obj = np.vstack((obj, obj))
+        assert res_obj.dtype == object
+        assert_array_equal(res_obj, [["a", "b"], ["a", "b"]])
+
+        class MyArray(np.ndarray):
+            pass
+
+        sub = np.array([1.0, 2.0]).view(MyArray)
+        res_sub = np.vstack((sub, sub))
+        assert type(res_sub) is np.ndarray
+        assert_array_equal(res_sub, [[1.0, 2.0], [1.0, 2.0]])
+
 
 class TestConcatenate:
     def test_returns_copy(self):

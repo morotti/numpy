@@ -6,6 +6,7 @@ import itertools
 import operator
 
 from . import fromnumeric as _from_nx, numeric as _nx, overrides
+from numpy._core._multiarray_umath import _fast_vstack
 from .multiarray import array, asanyarray, normalize_axis_index
 
 array_function_dispatch = functools.partial(
@@ -283,6 +284,11 @@ def vstack(tup, *, dtype=None, casting="same_kind"):
            [6]])
 
     """
+    if dtype is None:
+        res = _fast_vstack(tup)
+        if res is not NotImplemented:
+            return res
+
     arrs = atleast_2d(*tup)
     if not isinstance(arrs, tuple):
         arrs = (arrs,)

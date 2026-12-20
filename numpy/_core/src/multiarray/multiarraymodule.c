@@ -5085,6 +5085,109 @@ array_fast_column_stack(PyObject *NPY_UNUSED(self), PyObject *tup)
 }
 
 
+static PyObject *
+array_fast_vstack(PyObject *NPY_UNUSED(self), PyObject *tup)
+{
+    /* Require a non-empty tuple or list of exact 1-D ndarrays with matching shape & dtype */
+    Py_ssize_t nrows;
+    PyObject **items;
+
+    if (PyTuple_CheckExact(tup)) {
+        nrows = PyTuple_GET_SIZE(tup);
+        items = ((PyTupleObject *)tup)->ob_item;
+    }
+    else if (PyList_CheckExact(tup)) {
+        nrows = PyList_GET_SIZE(tup);
+        items = ((PyListObject *)tup)->ob_item;
+    }
+    else {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
+
+    if (nrows == 0) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
+
+    PyArrayObject *first = (PyArrayObject *)items[0];
+    if (!PyArray_CheckExact(first) || PyArray_NDIM(first) != 1) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
+
+    npy_intp ncols = PyArray_DIM(first, 0);
+    PyArray_Descr *dtype = PyArray_DESCR(first);
+    npy_intp itemsize = PyDataType_ELSIZE(dtype);
+
+    /* Ensure native byte order & no references/object dtypes */
+    if (PyDataType_REFCHK(dtype) || !PyDataType_ISNOTSWAPPED(dtype)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
+
+    for (Py_ssize_t r = 1; r < nrows; r++) {
+        PyArrayObject *arr = (PyArrayObject *)items[r];
+        if (!PyArray_CheckExact(arr) ||
+            PyArray_NDIM(arr) != 1 ||
+            PyArray_DIM(arr, 0) != ncols ||
+            PyArray_DESCR(arr) != dtype) {
+            Py_RETURN_NOTIMPLEMENTED;
+        }
+    }
+
+    /* Allocate 2-D C-contiguous output array of shape (nrows, ncols) */
+    npy_intp out_dims[2] = {nrows, ncols};
+    Py_INCREF(dtype);
+    PyArrayObject *out = (PyArrayObject *)PyArray_NewFromDescr(
+        &PyArray_Type, dtype, 2, out_dims, NULL, NULL, 0, NULL
+    );
+    if (out == NULL) {
+        return NULL;
+    }
+
+    char *out_base = (char *)PyArray_DATA(out);
+    npy_intp row_bytes = ncols * itemsize;
+
+    for (Py_ssize_t r = 0; r < nrows; r++) {
+        PyArrayObject *arr = (PyArrayObject *)items[r];
+        const char *src = (const char *)PyArray_DATA(arr);
+        npy_intp src_stride = PyArray_STRIDE(arr, 0);
+        char *dst = out_base + r * row_bytes;
+
+        if (src_stride == itemsize) {
+            /* Contiguous 1-D input: single vectorized memcpy per row */
+            if (row_bytes > 0) {
+                memcpy(dst, src, row_bytes);
+            }
+        }
+        else if (itemsize == 8) {
+            for (npy_intp j = 0; j < ncols; j++) {
+                ((uint64_t *)dst)[j] = *(const uint64_t *)(src + j * src_stride);
+            }
+        }
+        else if (itemsize == 4) {
+            for (npy_intp j = 0; j < ncols; j++) {
+                ((uint32_t *)dst)[j] = *(const uint32_t *)(src + j * src_stride);
+            }
+        }
+        else if (itemsize == 2) {
+            for (npy_intp j = 0; j < ncols; j++) {
+                ((uint16_t *)dst)[j] = *(const uint16_t *)(src + j * src_stride);
+            }
+        }
+        else if (itemsize == 1) {
+            for (npy_intp j = 0; j < ncols; j++) {
+                ((uint8_t *)dst)[j] = *(const uint8_t *)(src + j * src_stride);
+            }
+        }
+        else {
+            for (npy_intp j = 0; j < ncols; j++) {
+                memcpy(dst + j * itemsize, src + j * src_stride, itemsize);
+            }
+        }
+    }
+
+    return (PyObject *)out;
+}
+
+
 static struct PyMethodDef array_module_methods[] = {
     {"_wrapfunc",
         (PyCFunction)array__wrapfunc,
@@ -5145,6 +5248,9 @@ static struct PyMethodDef array_module_methods[] = {
         METH_FASTCALL|METH_KEYWORDS, NULL},
     {"_fast_column_stack",
         (PyCFunction)array_fast_column_stack,
+        METH_O, NULL},
+    {"_fast_vstack",
+        (PyCFunction)array_fast_vstack,
         METH_O, NULL},
     {"scalar",
         (PyCFunction)array_scalar,
