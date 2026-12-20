@@ -745,8 +745,12 @@ def test_stack_fast_path_1d_and_fallbacks():
     res_dtype = np.stack((x[:4], y[:4]), axis=-1, dtype=np.float32)
     assert res_dtype.dtype == np.float32
 
-    res_gen = np.stack((arr for arr in (x[:4], y[:4])), axis=0)
-    assert_array_equal(res_gen, np.array([x[:4], y[:4]]))
+    res_mixed = np.stack((np.array([1, 2], dtype=np.int32), np.array([3.0, 4.0])), axis=0)
+    assert res_mixed.dtype == np.float64
+    assert_array_equal(res_mixed, [[1.0, 2.0], [3.0, 4.0]])
+
+    with pytest.raises(TypeError, match="arrays to stack must be"):
+        np.stack((arr for arr in (x[:4], y[:4])), axis=0)
 
     class MyArray(np.ndarray):
         pass
