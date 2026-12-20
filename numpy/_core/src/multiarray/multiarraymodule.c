@@ -5117,8 +5117,12 @@ array_fast_vstack(PyObject *NPY_UNUSED(self), PyObject *tup)
     PyArray_Descr *dtype = PyArray_DESCR(first);
     npy_intp itemsize = PyDataType_ELSIZE(dtype);
 
-    /* Ensure native byte order & no references/object dtypes */
-    if (PyDataType_REFCHK(dtype) || !PyDataType_ISNOTSWAPPED(dtype)) {
+    /* Ensure native byte order, no references, and standard scalar dtypes */
+    if (PyDataType_REFCHK(dtype) ||
+        !PyDataType_ISNOTSWAPPED(dtype) ||
+        (!PyTypeNum_ISNUMBER(dtype->type_num) &&
+         !PyTypeNum_ISBOOL(dtype->type_num) &&
+         !PyTypeNum_ISDATETIME(dtype->type_num))) {
         Py_RETURN_NOTIMPLEMENTED;
     }
 
