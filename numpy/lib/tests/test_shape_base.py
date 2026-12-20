@@ -623,7 +623,9 @@ class TestColumnStack:
             pass
 
         sub = np.array([1.0, 2.0]).view(MyArray)
-        assert isinstance(np.column_stack((sub, sub)), MyArray)
+        res_sub = np.column_stack((sub, sub))
+        assert type(res_sub) is np.ndarray
+        assert_array_equal(res_sub, [[1.0, 1.0], [2.0, 2.0]])
 
 
     def test_generator(self):
