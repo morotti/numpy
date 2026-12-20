@@ -665,6 +665,28 @@ class TestDstack:
         desired = np.array([[[1, 1], [2, 2]]])
         assert_array_equal(res, desired)
 
+    def test_fast_path_1d_and_fallbacks(self):
+        for dt in (np.uint8, np.int16, np.int32, np.float32, np.float64, np.complex128):
+            a = np.array([1, 2, 3, 4], dtype=dt)
+            b = np.array([5, 6, 7, 8], dtype=dt)
+
+            res = np.dstack((a, b))
+            assert_array_equal(res, np.array([[[1, 5], [2, 6], [3, 7], [4, 8]]], dtype=dt))
+            assert res.dtype == np.dtype(dt)
+            assert res.flags.c_contiguous
+
+        # Strided, empty, and fallback cases
+        x = np.arange(8, dtype=np.float64)
+        y = np.arange(8, dtype=np.float64) * 10
+        assert_array_equal(np.dstack((x[::2], y[::2])), np.column_stack((x[::2], y[::2]))[None, :, :])
+
+        empty = np.empty(0, dtype=np.float64)
+        assert np.dstack((empty, empty)).shape == (1, 0, 2)
+
+        res_mixed = np.dstack((np.array([1, 2], dtype=np.int32), np.array([3.0, 4.0])))
+        assert res_mixed.dtype == np.float64
+        assert_array_equal(res_mixed, [[[1.0, 3.0], [2.0, 4.0]]])
+
     def test_generator(self):
         with pytest.raises(TypeError, match="arrays to stack must be"):
             dstack(np.arange(3) for _ in range(2))

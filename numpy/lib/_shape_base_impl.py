@@ -713,6 +713,10 @@ def dstack(tup):
            [[3, 6]]])
 
     """
+    res = _fast_column_stack(tup)
+    if res is not NotImplemented:
+        return res.reshape(1, res.shape[0], res.shape[1])
+
     arrs = atleast_3d(*tup)
     if not isinstance(arrs, tuple):
         arrs = (arrs,)
