@@ -3,7 +3,7 @@ import functools
 import numpy as np
 import numpy._core.numeric as _nx
 from numpy._core import atleast_3d, overrides
-from numpy._core._multiarray_umath import _array_converter
+from numpy._core._multiarray_umath import _array_converter, _fast_column_stack
 from numpy._core.fromnumeric import reshape, transpose
 from numpy._core.multiarray import normalize_axis_index
 from numpy._core.numeric import (
@@ -642,6 +642,10 @@ def column_stack(tup):
            [3, 6]])
 
     """
+    res = _fast_column_stack(tup)
+    if res is not NotImplemented:
+        return res
+
     arrays = []
     for v in tup:
         arr = asanyarray(v)

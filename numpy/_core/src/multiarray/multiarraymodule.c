@@ -4956,6 +4956,135 @@ array__wrapfunc(PyObject *self,
 }
 
 
+static PyObject *
+array_fast_column_stack(PyObject *NPY_UNUSED(self), PyObject *tup)
+{
+    /* Require a non-empty tuple or list of exact 1-D ndarrays with matching shape & dtype */
+    Py_ssize_t ncols;
+    PyObject **items;
+
+    if (PyTuple_CheckExact(tup)) {
+        ncols = PyTuple_GET_SIZE(tup);
+        items = ((PyTupleObject *)tup)->ob_item;
+    }
+    else if (PyList_CheckExact(tup)) {
+        ncols = PyList_GET_SIZE(tup);
+        items = ((PyListObject *)tup)->ob_item;
+    }
+    else {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
+
+    if (ncols == 0) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
+
+    PyArrayObject *first = (PyArrayObject *)items[0];
+    if (!PyArray_CheckExact(first) || PyArray_NDIM(first) != 1) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
+
+    npy_intp nrows = PyArray_DIM(first, 0);
+    PyArray_Descr *dtype = PyArray_DESCR(first);
+    npy_intp itemsize = PyDataType_ELSIZE(dtype);
+
+    /* Ensure native byte order & no references/object dtypes */
+    if (PyDataType_REFCHK(dtype) || !PyDataType_ISNOTSWAPPED(dtype)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
+
+    for (Py_ssize_t j = 1; j < ncols; j++) {
+        PyArrayObject *arr = (PyArrayObject *)items[j];
+        if (!PyArray_CheckExact(arr) ||
+            PyArray_NDIM(arr) != 1 ||
+            PyArray_DIM(arr, 0) != nrows ||
+            PyArray_DESCR(arr) != dtype) {
+            Py_RETURN_NOTIMPLEMENTED;
+        }
+    }
+
+    npy_intp out_dims[2] = {nrows, ncols};
+    Py_INCREF(dtype);
+    PyArrayObject *out = (PyArrayObject *)PyArray_NewFromDescr(
+        &PyArray_Type, dtype, 2, out_dims, NULL, NULL, 0, NULL
+    );
+    if (out == NULL) {
+        return NULL;
+    }
+
+    char *out_base = (char *)PyArray_DATA(out);
+    npy_intp out_row_stride = ncols * itemsize;
+
+    /* Specialized single-pass 2-column fast-path for contiguous 8-byte (float64/int64) */
+    if (ncols == 2 && itemsize == 8) {
+        PyArrayObject *a0 = (PyArrayObject *)items[0];
+        PyArrayObject *a1 = (PyArrayObject *)items[1];
+        if (PyArray_STRIDE(a0, 0) == 8 && PyArray_STRIDE(a1, 0) == 8) {
+            const uint64_t *s0 = (const uint64_t *)PyArray_DATA(a0);
+            const uint64_t *s1 = (const uint64_t *)PyArray_DATA(a1);
+            uint64_t *dst = (uint64_t *)out_base;
+            for (npy_intp i = 0; i < nrows; i++) {
+                dst[2 * i] = s0[i];
+                dst[2 * i + 1] = s1[i];
+            }
+            return (PyObject *)out;
+        }
+    }
+
+    /* Specialized single-pass 2-column fast-path for contiguous 4-byte (float32/int32) */
+    if (ncols == 2 && itemsize == 4) {
+        PyArrayObject *a0 = (PyArrayObject *)items[0];
+        PyArrayObject *a1 = (PyArrayObject *)items[1];
+        if (PyArray_STRIDE(a0, 0) == 4 && PyArray_STRIDE(a1, 0) == 4) {
+            const uint32_t *s0 = (const uint32_t *)PyArray_DATA(a0);
+            const uint32_t *s1 = (const uint32_t *)PyArray_DATA(a1);
+            uint32_t *dst = (uint32_t *)out_base;
+            for (npy_intp i = 0; i < nrows; i++) {
+                dst[2 * i] = s0[i];
+                dst[2 * i + 1] = s1[i];
+            }
+            return (PyObject *)out;
+        }
+    }
+
+    /* General N-column strided copy using typed register moves (avoids per-element memcpy calls) */
+    for (Py_ssize_t j = 0; j < ncols; j++) {
+        PyArrayObject *arr = (PyArrayObject *)items[j];
+        const char *src = (const char *)PyArray_DATA(arr);
+        npy_intp src_stride = PyArray_STRIDE(arr, 0);
+        char *dst = out_base + j * itemsize;
+
+        if (itemsize == 8) {
+            for (npy_intp i = 0; i < nrows; i++) {
+                *(uint64_t *)(dst + i * out_row_stride) = *(const uint64_t *)(src + i * src_stride);
+            }
+        }
+        else if (itemsize == 4) {
+            for (npy_intp i = 0; i < nrows; i++) {
+                *(uint32_t *)(dst + i * out_row_stride) = *(const uint32_t *)(src + i * src_stride);
+            }
+        }
+        else if (itemsize == 2) {
+            for (npy_intp i = 0; i < nrows; i++) {
+                *(uint16_t *)(dst + i * out_row_stride) = *(const uint16_t *)(src + i * src_stride);
+            }
+        }
+        else if (itemsize == 1) {
+            for (npy_intp i = 0; i < nrows; i++) {
+                *(uint8_t *)(dst + i * out_row_stride) = *(const uint8_t *)(src + i * src_stride);
+            }
+        }
+        else {
+            for (npy_intp i = 0; i < nrows; i++) {
+                memcpy(dst + i * out_row_stride, src + i * src_stride, itemsize);
+            }
+        }
+    }
+
+    return (PyObject *)out;
+}
+
+
 static struct PyMethodDef array_module_methods[] = {
     {"_wrapfunc",
         (PyCFunction)array__wrapfunc,
@@ -5014,6 +5143,9 @@ static struct PyMethodDef array_module_methods[] = {
     {"empty_like",
         (PyCFunction)array_empty_like,
         METH_FASTCALL|METH_KEYWORDS, NULL},
+    {"_fast_column_stack",
+        (PyCFunction)array_fast_column_stack,
+        METH_O, NULL},
     {"scalar",
         (PyCFunction)array_scalar,
         METH_VARARGS|METH_KEYWORDS, NULL},
